@@ -96,9 +96,9 @@ def glob_match(rel_path: str, pattern: str) -> bool:
     )
 
 
-def load_gitignore_rules(root: Path) -> list[tuple[bool, str]]:
-    """Read root ``.gitignore`` into ``(is_negated, pattern)`` pairs."""
-    gitignore = root / ".gitignore"
+def load_gitignore_rules(directory: Path) -> list[tuple[bool, str]]:
+    """Read ``directory/.gitignore`` into ``(is_negated, pattern)`` pairs."""
+    gitignore = directory / ".gitignore"
     if not gitignore.is_file():
         return []
     try:
@@ -117,20 +117,37 @@ def load_gitignore_rules(root: Path) -> list[tuple[bool, str]]:
     return rules
 
 
-def _matches_gitignore_entry(rel_path: str, is_dir: bool, pattern: str) -> bool:
-    """Evaluate a single ``.gitignore`` pattern against a path."""
-    if pattern.endswith("/"):
-        if is_dir:
-            return glob_match(rel_path, pattern)
-        parent = rel_path.rsplit("/", 1)[0] if "/" in rel_path else ""
-        return bool(parent) and glob_match(parent, pattern)
-    return glob_match(rel_path, pattern)
+def _matches_scoped_gitignore(rel_path: str, is_dir: bool, base_dir: str, pattern: str) -> bool:
+    """Evaluate a directory-scoped ``.gitignore`` pattern against ``rel_path``."""
+    if base_dir:
+        prefix = base_dir + "/"
+        if not rel_path.startswith(prefix):
+            return False
+        sub = rel_path[len(prefix) :]
+    else:
+        sub = rel_path
+    dir_only = pattern.endswith("/")
+    raw = pattern.rstrip("/")
+    if not raw:
+        return False
+    anchored = raw.startswith("/") or ("/" in raw)
+    regex = _glob_to_regex(raw.lstrip("/"))
+    parts = sub.split("/")
+    if anchored:
+        if dir_only and is_dir and regex.match(sub):
+            return True
+        if not dir_only and regex.match(sub):
+            return True
+        return any(regex.match("/".join(parts[:idx])) for idx in range(1, len(parts)))
+    if dir_only:
+        return (is_dir and bool(regex.match(parts[-1]))) or any(regex.match(p) for p in parts[:-1])
+    return any(regex.match(p) for p in parts)
 
 
 def is_ignored(
     rel_path: str,
     is_dir: bool,
-    gitignore_rules: Sequence[tuple[bool, str]],
+    gitignore_rules: Sequence[tuple[bool, str] | tuple[str, bool, str]],
     ignore_patterns: Sequence[str],
 ) -> bool:
     """Return True if ``rel_path`` is excluded by defaults, .gitignore, or CLI."""
@@ -140,8 +157,12 @@ def is_ignored(
     if any(glob_match(norm, pat) for pat in ignore_patterns):
         return True
     ignored = False
-    for negated, pat in gitignore_rules:
-        if _matches_gitignore_entry(norm, is_dir, pat):
+    for rule in gitignore_rules:
+        if len(rule) == 3:
+            base_dir, negated, pat = rule
+        else:
+            base_dir, (negated, pat) = "", rule
+        if _matches_scoped_gitignore(norm, is_dir, base_dir, pat):
             ignored = not negated
     return ignored
 
@@ -176,12 +197,16 @@ def is_binary_file(path: Path) -> bool:
 def scan_repository(root: Path, ignore_patterns: Sequence[str] = ()) -> list[ScannedFile]:
     """Walk ``root`` deterministically and return non-ignored regular files."""
     resolved_root = root.resolve()
-    gitignore_rules = load_gitignore_rules(resolved_root)
+    dir_rules: dict[str, list[tuple[str, bool, str]]] = {}
     results: list[ScannedFile] = []
 
     for dirpath, dirnames, filenames in os.walk(resolved_root, topdown=True, followlinks=False):
         current = Path(dirpath)
         rel_dir = "" if current == resolved_root else current.relative_to(resolved_root).as_posix()
+        parent_key = "" if "/" not in rel_dir else rel_dir.rsplit("/", 1)[0]
+        active_rules = list(dir_rules.get(parent_key, ())) if rel_dir else []
+        active_rules.extend((rel_dir, neg, pat) for neg, pat in load_gitignore_rules(current))
+        dir_rules[rel_dir] = active_rules
 
         kept_dirs: list[str] = []
         for dname in sorted(dirnames):
@@ -190,7 +215,7 @@ def scan_repository(root: Path, ignore_patterns: Sequence[str] = ()) -> list[Sca
             if (current / dname).is_symlink():
                 continue
             rel_d = f"{rel_dir}/{dname}" if rel_dir else dname
-            if not is_ignored(rel_d, True, gitignore_rules, ignore_patterns):
+            if not is_ignored(rel_d, True, active_rules, ignore_patterns):
                 kept_dirs.append(dname)
         dirnames[:] = kept_dirs
 
@@ -199,7 +224,7 @@ def scan_repository(root: Path, ignore_patterns: Sequence[str] = ()) -> list[Sca
             if fpath.is_symlink() or not fpath.is_file():
                 continue
             rel_f = f"{rel_dir}/{fname}" if rel_dir else fname
-            if is_ignored(rel_f, False, gitignore_rules, ignore_patterns):
+            if is_ignored(rel_f, False, active_rules, ignore_patterns):
                 continue
             try:
                 size_bytes = fpath.stat().st_size
