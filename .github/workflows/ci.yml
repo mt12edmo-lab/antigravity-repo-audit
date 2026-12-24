@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Run strict CLI self-audit
+        run: PYTHONPATH=src python3 -m antigravity_audit . --strict
+
+      - name: Enforce module and AGENTS.md size limits
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          for py_file in sorted(Path("src/antigravity_audit").glob("*.py")):
+              line_count = len(py_file.read_text(encoding="utf-8").splitlines())
+              assert line_count < 300, f"{py_file} has {line_count} lines (limit < 300)"
+
+          agents_bytes = Path("AGENTS.md").stat().st_size
+          assert agents_bytes < 3000, f"AGENTS.md is {agents_bytes} bytes (limit < 3000)"
+          print("Size checks passed.")
+          PY
+
+  action-self-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run composite action on this repository
+        id: self-audit
+        uses: ./
+        with:
+          path: "."
+          format: "markdown"
+          strict: "true"
+          write-summary: "true"
+
+      - name: Verify action outputs
+        env:
+          EXIT_CODE: ${{ steps.self-audit.outputs.exit-code }}
+          FAIL_COUNT: ${{ steps.self-audit.outputs.fail-count }}
+          WARN_COUNT: ${{ steps.self-audit.outputs.warn-count }}
+        run: |
+          test "$EXIT_CODE" = "0"
+          test "$FAIL_COUNT" = "0"
+          test "$WARN_COUNT" = "0"
+          echo "Action self-audit outputs verified."
