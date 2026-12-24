@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "antigravity-repo-audit"
+version = "0.1.0"
+description = "Zero-dependency CLI that audits Git repositories for Google Antigravity readiness."
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = []
+authors = [
+  { name = "mt12edmo-lab" },
+]
+keywords = ["antigravity", "audit", "cli", "linter", "agents"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Software Development :: Quality Assurance",
+]
+
+[project.scripts]
+antigravity-audit = "antigravity_audit.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
