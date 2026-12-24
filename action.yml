@@ -13,20 +13,32 @@ inputs:
     description: "Output format printed to stdout (text, markdown, or json)."
     required: false
     default: "markdown"
+  config:
+    description: "Optional path to JSON config file (defaults to <path>/.antigravity-audit.json if present)."
+    required: false
+    default: ""
   strict:
-    description: "Fail on WARN findings in addition to FAIL findings (true/false)."
+    description: "Fail on WARN findings in addition to FAIL (true/false; empty inherits config or false)."
     required: false
-    default: "false"
+    default: ""
+  quiet:
+    description: "Hide INFO findings from output (true/false; empty inherits config or false)."
+    required: false
+    default: ""
   max-lines:
-    description: "Maximum line count before FAIL."
+    description: "Maximum line count before FAIL (empty inherits config or 800)."
     required: false
-    default: "800"
+    default: ""
   max-bytes:
-    description: "Maximum byte size before FAIL."
+    description: "Maximum byte size before FAIL (empty inherits config or 46080)."
     required: false
-    default: "46080"
+    default: ""
   ignore:
-    description: "Newline-separated glob patterns to exclude from auditing."
+    description: "Newline-separated glob patterns to exclude (merged with config)."
+    required: false
+    default: ""
+  disable:
+    description: "Newline-separated check IDs or prefixes to disable (merged with config)."
     required: false
     default: ""
   python-version:
@@ -37,6 +49,18 @@ inputs:
     description: "Append Markdown report to GITHUB_STEP_SUMMARY (true/false)."
     required: false
     default: "true"
+  annotate:
+    description: "Emit GitHub Actions ::error and ::warning file annotations (true/false)."
+    required: false
+    default: "true"
+  comment-pr:
+    description: "Upsert a sticky PR comment with Markdown results (requires pull-requests: write)."
+    required: false
+    default: "false"
+  github-token:
+    description: "GitHub token used when comment-pr is enabled."
+    required: false
+    default: ${{ github.token }}
 
 outputs:
   exit-code:
@@ -67,67 +91,15 @@ runs:
         ACTION_SRC_PATH: ${{ github.action_path }}/src
         AUDIT_PATH: ${{ inputs.path }}
         AUDIT_FORMAT: ${{ inputs.format }}
+        AUDIT_CONFIG: ${{ inputs.config }}
         AUDIT_STRICT: ${{ inputs.strict }}
+        AUDIT_QUIET: ${{ inputs.quiet }}
         AUDIT_MAX_LINES: ${{ inputs.max-lines }}
         AUDIT_MAX_BYTES: ${{ inputs.max-bytes }}
         AUDIT_IGNORE: ${{ inputs.ignore }}
+        AUDIT_DISABLE: ${{ inputs.disable }}
         AUDIT_WRITE_SUMMARY: ${{ inputs.write-summary }}
-      run: |
-        python3 - <<'PY'
-        import os
-        import sys
-        from pathlib import Path
-
-        sys.path.insert(0, os.environ["ACTION_SRC_PATH"])
-        from antigravity_audit.checks import AuditConfig, run_audit
-        from antigravity_audit.formatters import format_report
-
-        def write_outputs(exit_code: int, fail: int = 0, warn: int = 0, info: int = 0) -> None:
-            gh_out = os.environ.get("GITHUB_OUTPUT")
-            if gh_out:
-                with open(gh_out, "a", encoding="utf-8") as fh:
-                    fh.write(f"exit-code={exit_code}\nfail-count={fail}\nwarn-count={warn}\ninfo-count={info}\n")
-
-        fmt = os.environ.get("AUDIT_FORMAT", "markdown").strip()
-        if fmt not in ("text", "markdown", "json"):
-            print(f"Error: unsupported format {fmt!r}; expected text, markdown, or json.", file=sys.stderr)
-            write_outputs(2)
-            raise SystemExit(2)
-
-        try:
-            max_lines = int(os.environ.get("AUDIT_MAX_LINES", "800"))
-            max_bytes = int(os.environ.get("AUDIT_MAX_BYTES", "46080"))
-        except ValueError as exc:
-            print(f"Error: invalid numeric threshold: {exc}", file=sys.stderr)
-            write_outputs(2)
-            raise SystemExit(2)
-
-        if max_lines <= 0 or max_bytes <= 0:
-            print("Error: max-lines and max-bytes must be positive integers.", file=sys.stderr)
-            write_outputs(2)
-            raise SystemExit(2)
-
-        target = Path(os.environ.get("AUDIT_PATH", "."))
-        if not target.is_dir():
-            print(f"Error: path is not an existing directory: {target}", file=sys.stderr)
-            write_outputs(2)
-            raise SystemExit(2)
-
-        strict = os.environ.get("AUDIT_STRICT", "false").strip().lower() in ("true", "1", "yes")
-        write_summary = os.environ.get("AUDIT_WRITE_SUMMARY", "true").strip().lower() in ("true", "1", "yes")
-        ignore_patterns = tuple(
-            line.strip() for line in os.environ.get("AUDIT_IGNORE", "").splitlines() if line.strip()
-        )
-        config = AuditConfig(max_lines=max_lines, max_bytes=max_bytes, ignore_patterns=ignore_patterns)
-        report = run_audit(target, config)
-        print(format_report(report, fmt, strict=strict))
-
-        gh_summary = os.environ.get("GITHUB_STEP_SUMMARY")
-        if write_summary and gh_summary:
-            with open(gh_summary, "a", encoding="utf-8") as fh:
-                fh.write(format_report(report, "markdown", strict=strict) + "\n")
-
-        exit_code = report.exit_code(strict=strict)
-        write_outputs(exit_code, report.fail_count, report.warn_count, report.info_count)
-        raise SystemExit(exit_code)
-        PY
+        AUDIT_ANNOTATE: ${{ inputs.annotate }}
+        AUDIT_COMMENT_PR: ${{ inputs.comment-pr }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: PYTHONPATH="${ACTION_SRC_PATH}" python3 -m antigravity_audit.action

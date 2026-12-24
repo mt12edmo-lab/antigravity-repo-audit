@@ -8,11 +8,13 @@ All runtime code lives under `src/antigravity_audit/` with zero third-party depe
 
 - `__init__.py` — version and public API exports
 - `__main__.py` — `python3 -m antigravity_audit` entry point
-- `cli.py` — `argparse` flags (`--format`, `--strict`, `--max-lines`, `--max-bytes`, `--ignore`) and exit codes
+- `cli.py` — `argparse` flags (`--format`, `--config`, `--strict`, `--quiet`, `--max-lines`, `--max-bytes`, `--ignore`, `--disable`) and exit codes
+- `config.py` — `.antigravity-audit.json` loading, validation, CLI merging, and check filtering
 - `frontmatter.py` — stdlib YAML frontmatter parser
-- `scanner.py` — deterministic file walker with `.gitignore`, default, and glob exclusions
+- `scanner.py` — deterministic file walker with nested `.gitignore`, default, and glob exclusions
 - `checks.py` — rule, efficiency, skill, and hygiene checks
 - `formatters.py` — `text`, `markdown`, and `json` renderers
+- `action.py` — GitHub Actions composite runner with workflow annotations and sticky PR comments
 
 ## Rules
 

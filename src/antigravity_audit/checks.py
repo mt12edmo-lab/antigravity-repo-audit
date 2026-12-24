@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .config import AuditConfig, is_check_disabled
 from .frontmatter import parse_frontmatter
 from .scanner import ScannedFile, glob_match, scan_repository
 
@@ -42,23 +43,6 @@ _LOCKFILE_MENTION_RE = re.compile(
     re.IGNORECASE,
 )
 _EXCLUSION_WORD_RE = re.compile(r"\b(?:ignore|exclude|skip|avoid|never|don't|do not|omit)\b", re.IGNORECASE)
-
-
-@dataclass(frozen=True)
-class AuditConfig:
-    """Configurable thresholds and ignore patterns for an audit run."""
-
-    max_lines: int = 800
-    max_bytes: int = 46_080
-    ignore_patterns: tuple[str, ...] = ()
-
-    @property
-    def warn_lines(self) -> int:
-        return max(1, (self.max_lines * 3) // 4)
-
-    @property
-    def warn_bytes(self) -> int:
-        return max(1, (self.max_bytes * 35) // 45)
 
 
 @dataclass(frozen=True)
@@ -285,7 +269,7 @@ def _check_hygiene(root: Path, root_rules_text: str, findings: list[Finding]) ->
 
 
 def run_audit(root: Path, config: AuditConfig | None = None) -> AuditReport:
-    """Run all Phase 1 Antigravity repository checks against ``root``."""
+    """Run all Antigravity repository checks against ``root``."""
     resolved = root.resolve()
     cfg = config or AuditConfig()
     scanned = scan_repository(resolved, cfg.ignore_patterns)
@@ -294,4 +278,9 @@ def run_audit(root: Path, config: AuditConfig | None = None) -> AuditReport:
     _check_efficiency(scanned, cfg, root_rules_text, findings)
     _check_skills(resolved, cfg, findings)
     _check_hygiene(resolved, root_rules_text, findings)
-    return AuditReport(root=str(resolved), files_scanned=len(scanned), findings=tuple(findings))
+    filtered = [
+        item for item in findings
+        if not is_check_disabled(item.check_id, cfg.disabled_checks)
+        and not (cfg.quiet and item.severity == "INFO")
+    ]
+    return AuditReport(root=str(resolved), files_scanned=len(scanned), findings=tuple(filtered))

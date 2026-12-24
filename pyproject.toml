@@ -26,6 +26,12 @@ classifiers = [
   "Topic :: Software Development :: Quality Assurance",
 ]
 
+[project.urls]
+Homepage = "https://github.com/mt12edmo-lab/antigravity-repo-audit"
+Repository = "https://github.com/mt12edmo-lab/antigravity-repo-audit"
+Issues = "https://github.com/mt12edmo-lab/antigravity-repo-audit/issues"
+Changelog = "https://github.com/mt12edmo-lab/antigravity-repo-audit/blob/main/CHANGELOG.md"
+
 [project.scripts]
 antigravity-audit = "antigravity_audit.cli:main"
 

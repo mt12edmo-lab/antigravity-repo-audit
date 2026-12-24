@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Sequence
 
 from . import __version__
-from .checks import AuditConfig, run_audit
+from .checks import run_audit
+from .config import ConfigError, resolve_config
 from .formatters import format_report
 
 
@@ -35,20 +36,34 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output format: text, markdown, or json (default: text).",
     )
     parser.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help="Path to JSON config file (default: <path>/.antigravity-audit.json if present).",
+    )
+    parser.add_argument(
         "--strict",
         action="store_true",
+        default=None,
         help="Exit non-zero on WARN findings in addition to FAIL findings.",
+    )
+    parser.add_argument(
+        "-q",
+        "--quiet",
+        action="store_true",
+        default=None,
+        help="Hide INFO findings from output.",
     )
     parser.add_argument(
         "--max-lines",
         type=int,
-        default=800,
+        default=None,
         help="Maximum line count before FAIL (default: 800).",
     )
     parser.add_argument(
         "--max-bytes",
         type=int,
-        default=46_080,
+        default=None,
         help="Maximum byte size before FAIL (default: 46080).",
     )
     parser.add_argument(
@@ -57,6 +72,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         metavar="GLOB",
         help="Additional glob pattern to exclude (repeatable).",
+    )
+    parser.add_argument(
+        "--disable",
+        action="append",
+        default=[],
+        metavar="CHECK",
+        help="Disable check ID or category prefix, e.g. HYGIENE-003 or HYGIENE (repeatable).",
     )
     parser.add_argument(
         "--version",
@@ -71,13 +93,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if args.max_lines <= 0:
-        print("Error: --max-lines must be a positive integer.", file=sys.stderr)
-        return 2
-    if args.max_bytes <= 0:
-        print("Error: --max-bytes must be a positive integer.", file=sys.stderr)
-        return 2
-
     target = Path(args.path)
     if not target.exists():
         print(f"Error: path does not exist: {target}", file=sys.stderr)
@@ -86,11 +101,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Error: path is not a directory: {target}", file=sys.stderr)
         return 2
 
-    config = AuditConfig(
-        max_lines=args.max_lines,
-        max_bytes=args.max_bytes,
-        ignore_patterns=tuple(args.ignore),
-    )
+    try:
+        config = resolve_config(
+            target,
+            config_path=args.config,
+            max_lines=args.max_lines,
+            max_bytes=args.max_bytes,
+            ignore=args.ignore,
+            disable=args.disable,
+            strict=args.strict,
+            quiet=args.quiet,
+        )
+    except ConfigError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
     report = run_audit(target, config)
-    print(format_report(report, args.output_format, strict=args.strict))
-    return report.exit_code(strict=args.strict)
+    print(format_report(report, args.output_format, strict=config.strict))
+    return report.exit_code(strict=config.strict)
