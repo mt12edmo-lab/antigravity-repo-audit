@@ -164,6 +164,24 @@ class TestNestedGitignore(unittest.TestCase):
             ):
                 self.assertNotIn(ignored, found)
 
+    def test_escaped_gitignore_markers_match_literal_filenames(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._write(root, ".gitignore", "\\#notes.txt\n\\!local.txt\n#comment.txt\n")
+            self._write(root, "app/.gitignore", "/\\!*.log\n!/\\!keep.log\n")
+            kept = {
+                "#comment.txt",
+                "app/!keep.log",
+                "app/debug.log",
+                "app/nested/!debug.log",
+                "other/!debug.log",
+            }
+            for name in sorted(kept | {"#notes.txt", "!local.txt", "app/!debug.log"}):
+                self._write(root, name, "fixture")
+
+            found = {item.rel_path for item in scan_repository(root)}
+            self.assertEqual(found, kept | {".gitignore", "app/.gitignore"})
+
 
 if __name__ == "__main__":
     unittest.main()

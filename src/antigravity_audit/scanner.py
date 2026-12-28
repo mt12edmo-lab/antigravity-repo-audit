@@ -46,13 +46,16 @@ class ScannedFile:
 
 
 def _glob_to_regex(pattern: str) -> re.Pattern[str]:
-    """Translate a POSIX glob pattern into a compiled regular expression."""
+    """Translate a POSIX glob, including backslash escapes, into a regular expression."""
     out: list[str] = ["^"]
     idx = 0
     length = len(pattern)
     while idx < length:
         ch = pattern[idx]
-        if ch == "*":
+        if ch == "\\" and idx + 1 < length:
+            out.append(re.escape(pattern[idx + 1]))
+            idx += 2
+        elif ch == "*":
             if idx + 1 < length and pattern[idx + 1] == "*":
                 if idx + 2 < length and pattern[idx + 2] == "/":
                     out.append("(?:.*/)?")
